@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#03091a">
+  <title>Solar System AR | Science Exhibition</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #03091a; color: #f2f8ff; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    canvas { display: block; }
+    #hero { position: fixed; top: 0; left: 0; right: 0; padding: max(24px, env(safe-area-inset-top)) 22px 16px; z-index: 4; pointer-events: none; background: linear-gradient(180deg, rgba(3,9,26,.96), rgba(3,9,26,0)); }
+    .eyebrow { font-size: 11px; letter-spacing: .24em; color: #66e2ff; font-weight: 750; }
+    h1 { font-size: clamp(26px, 5vw, 48px); margin: 6px 0 6px; line-height: 1.06; letter-spacing: -.035em; }
+    #hero p { max-width: 550px; font-size: 13px; line-height: 1.5; margin: 0; color: #b5c9e3; }
+    #guide { position: fixed; z-index: 4; bottom: max(94px, calc(env(safe-area-inset-bottom) + 94px)); left: 50%; transform: translateX(-50%); width: min(92vw, 520px); padding: 12px 16px; border: 1px solid rgba(123,216,255,.24); border-radius: 16px; background: rgba(4, 17, 39, .78); backdrop-filter: blur(16px); text-align: center; font-size: 13px; line-height: 1.45; color: #e1f4ff; pointer-events: none; }
+    #support { color: #8edaff; font-size: 11px; display: block; margin-top: 4px; }
+    #footer { position: fixed; bottom: 14px; left: 18px; z-index: 4; color: #91acc7; font-size: 11px; pointer-events: none; }
+    #reset { display: none; position: fixed; top: max(20px, env(safe-area-inset-top)); right: 16px; z-index: 9; background: rgba(2,22,43,.85); border: 1px solid #57dfff; border-radius: 99px; padding: 11px 15px; font-weight: 700; color: white; cursor: pointer; }
+    body.in-ar #hero { display: none; }
+    body.in-ar #footer { display: none; }
+    body.in-ar #guide { bottom: max(84px, calc(env(safe-area-inset-bottom) + 84px)); }
+    body.in-ar #reset { display: block; }
+    #ar-start-note { position: fixed; z-index: 4; bottom: 58px; left: 50%; transform: translateX(-50%); width: 92vw; text-align: center; font-size: 11px; color: #7da2c6; pointer-events: none; }
+    body.in-ar #ar-start-note { display: none; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hero">
+    <div class="eyebrow">SCIENCE WEEK • INTERACTIVE EXHIBIT</div>
+    <h1>Explore Our Solar System</h1>
+    <p>Eight planets, Saturn's rings and Earth's Moon. Explore in 3D—or place the Solar System on a real table using your Android phone.</p>
+  </div>
+  <div id="guide">Drag to explore the 3D preview. On a compatible Android phone, tap <strong>START AR</strong> below.<span id="support">Checking AR support…</span></div>
+  <div id="ar-start-note">Web AR needs Chrome, an ARCore-compatible Android phone and HTTPS.</div>
+  <div id="footer">SUN · MERCURY · VENUS · EARTH · MARS · JUPITER · SATURN · URANUS · NEPTUNE</div>
+  <button id="reset" type="button">↻ Place Again</button>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { ARButton } from 'three/addons/webxr/ARButton.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x03091a);
+    const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.01, 100);
+    camera.position.set(0, 1.25, 2.1);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local');
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.enablePan = false;
+    controls.minDistance = 1.0;
+    controls.maxDistance = 4.2;
+    controls.target.set(0, 0.12, 0);
+    controls.update();
+
+    scene.add(new THREE.AmbientLight(0xffffff, 1.25));
+    const sunLight = new THREE.PointLight(0xffe6ad, 45, 5, 1.5);
+    sunLight.position.set(0, .12, 0);
+    scene.add(sunLight);
+
+    const solarSystem = new THREE.Group();
+    scene.add(solarSystem);
+    const sphereGeometry = new THREE.SphereGeometry(1, 32, 24);
+    const orbiters = [];
+
+    // All planet textures are generated in the browser: no images or assets required.
+    // To reuse Unity planet images later, replace the materials' maps with TextureLoader images.
+    function planetTexture(colors, seed, stripes = false, earth = false) {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 256;
+      const ctx = c.getContext('2d');
+      let s = seed >>> 0;
+      const rnd = () => { s = (Math.imul(1664525, s) + 1013904223) >>> 0; return s / 4294967296; };
+      const hex = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+      const palette = colors.map(hex);
+      const img = ctx.createImageData(c.width, c.height);
+      for (let y = 0; y < c.height; y++) {
+        const lat = y / c.height;
+        for (let x = 0; x < c.width; x++) {
+          const i = (y * c.width + x) * 4;
+          const wave = Math.sin(y * (stripes ? .25 : .065) + Math.sin(x * .024) * (stripes ? 1.7 : 4.5));
+          const v = stripes ? Math.floor((wave + 1) / 2 * palette.length) : Math.floor(rnd() * palette.length);
+          const color = palette[Math.min(palette.length - 1, v)];
+          const shade = .84 + rnd() * .28;
+          img.data[i] = color[0] * shade;
+          img.data[i+1] = color[1] * shade;
+          img.data[i+2] = color[2] * shade;
+          img.data[i+3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      if (earth) {
+        ctx.fillStyle = '#4e9c6c';
+        for (let i = 0; i < 65; i++) {
+          const x = rnd() * 512, y = 25 + rnd() * 205;
+          const w = 6 + rnd() * 22, h = 4 + rnd() * 14;
+          ctx.beginPath(); ctx.ellipse(x, y, w, h, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(245,250,255,.7)';
+        ctx.fillRect(0, 0, 512, 9); ctx.fillRect(0, 246, 512, 10);
+      }
+      const texture = new THREE.CanvasTexture(c);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      return texture;
+    }
+
+    function ball(radius, colors, seed, options = {}) {
+      const mat = new THREE.MeshStandardMaterial({
+        map: planetTexture(colors, seed, !!options.stripes, !!options.earth),
+        roughness: 1,
+        metalness: 0,
+        emissive: options.glow ? new THREE.Color(0xff7b12) : new THREE.Color(0x000000),
+        emissiveIntensity: options.glow ? 1.5 : 0
+      });
+      const m = new THREE.Mesh(sphereGeometry, mat);
+      m.scale.setScalar(radius);
+      return m;
+    }
+
+    const sun = ball(.094, ['#ffb222', '#ffdc53', '#ff7d12', '#fff2a0'], 1, { glow: true });
+    sun.position.y = .12;
+    solarSystem.add(sun);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(.115, 24, 16),
+      new THREE.MeshBasicMaterial({ color: 0xffa526, transparent: true, opacity: .09, depthWrite: false }));
+    glow.position.copy(sun.position);
+    solarSystem.add(glow);
+
+    const planets = [
+      { name: 'Mercury', r: .014, d: .16, speed: .19, colors: ['#74716c','#aba49a','#5d5b59'], seed: 2 },
+      { name: 'Venus', r: .024, d: .22, speed: .14, colors: ['#cfab69','#f2d49a','#9f784e'], seed: 3 },
+      { name: 'Earth', r: .026, d: .29, speed: .115, colors: ['#12509d','#1676c3','#073c75'], seed: 4, earth: true },
+      { name: 'Mars', r: .020, d: .36, speed: .092, colors: ['#b74f28','#da7847','#6f2c20'], seed: 5 },
+      { name: 'Jupiter', r: .063, d: .47, speed: .058, colors: ['#a76d50','#d9b48e','#e6d5b9','#8d5943'], seed: 6, stripes: true },
+      { name: 'Saturn', r: .052, d: .60, speed: .045, colors: ['#c7a16b','#ead6a5','#9f8055'], seed: 7, stripes: true },
+      { name: 'Uranus', r: .036, d: .72, speed: .032, colors: ['#71c8d2','#a2e2e5','#64aebf'], seed: 8 },
+      { name: 'Neptune', r: .034, d: .83, speed: .024, colors: ['#194fa6','#286cc8','#153e81'], seed: 9 }
+    ];
+
+    function orbitCircle(radius) {
+      const mesh = new THREE.Mesh(
+        new THREE.RingGeometry(radius - .0011, radius + .0011, 128),
+        new THREE.MeshBasicMaterial({ color: 0x83b3e9, side: THREE.DoubleSide, transparent: true, opacity: .27, depthWrite: false })
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = .12;
+      solarSystem.add(mesh);
+    }
+
+    for (let i = 0; i < planets.length; i++) {
+      const p = planets[i];
+      orbitCircle(p.d);
+      const pivot = new THREE.Group();
+      pivot.position.y = .12;
+      pivot.rotation.y = i * 1.75;
+      const mesh = ball(p.r, p.colors, p.seed, p);
+      mesh.position.x = p.d;
+      pivot.add(mesh);
+      solarSystem.add(pivot);
+      orbiters.push({ pivot, mesh, speed: p.speed });
+
+      if (p.name === 'Saturn') {
+        const ringSystem = new THREE.Group();
+        ringSystem.position.x = p.d;
+        pivot.add(ringSystem);
+        const ringColors = [0x92775e, 0xe0c9a4, 0x897361];
+        for (let j = 0; j < 3; j++) {
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(.067 + j * .011, .076 + j * .011, 96),
+            new THREE.MeshBasicMaterial({ color: ringColors[j], side: THREE.DoubleSide, transparent: true, opacity: .78 })
+          );
+          ring.rotation.x = -.95;
+          ring.rotation.y = .35;
+          ringSystem.add(ring);
+        }
+      }
+      if (p.name === 'Earth') {
+        const moonPivot = new THREE.Group();
+        moonPivot.position.x = p.d;
+        pivot.add(moonPivot);
+        const moon = ball(.006, ['#bbbdbf','#777e84','#dadcde'], 11);
+        moon.position.set(.042, .012, 0);
+        moonPivot.add(moon);
+        orbiters.push({ pivot: moonPivot, mesh: moon, speed: .36 });
+      }
+    }
+
+    // Background stars appear only in the desktop / non-AR preview.
+    const starCount = 450;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const r = 5 + Math.random() * 9;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      starPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPositions[i * 3 + 1] = r * Math.cos(phi);
+      starPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeometry = new THREE.BufferGeometry();
+    starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const stars = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xbad8ff, size: .023, sizeAttenuation: true }));
+    scene.add(stars);
+
+    // WebXR hit-test reticle marks where a detected tabletop can receive the model.
+    const reticle = new THREE.Mesh(
+      new THREE.RingGeometry(.045, .053, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x50f5ff, side: THREE.DoubleSide, depthTest: false })
+    );
+    reticle.matrixAutoUpdate = false;
+    reticle.visible = false;
+    scene.add(reticle);
+
+    let hitTestSource = null;
+    let hitTestRequested = false;
+    let placed = false;
+    let inAR = false;
+    const guide = document.getElementById('guide');
+    const support = document.getElementById('support');
+
+    const arButton = ARButton.createButton(renderer, {
+      requiredFeatures: ['hit-test'],
+      optionalFeatures: ['dom-overlay'],
+      domOverlay: { root: document.body }
+    });
+    document.body.appendChild(arButton);
+    arButton.style.zIndex = '12';
+
+    if (navigator.xr) {
+      navigator.xr.isSessionSupported('immersive-ar').then(ok => {
+        support.textContent = ok ? 'AR available: tap START AR to begin.' : 'AR unavailable here. You can still explore the 3D preview.';
+      }).catch(() => { support.textContent = 'AR support could not be checked. Preview is still available.'; });
+    } else {
+      support.textContent = 'AR is not supported in this browser. Preview is available.';
+    }
+
+    renderer.xr.addEventListener('sessionstart', () => {
+      inAR = true;
+      placed = false;
+      hitTestSource = null;
+      hitTestRequested = false;
+      document.body.classList.add('in-ar');
+      scene.background = null;
+      stars.visible = false;
+      solarSystem.visible = false;
+      controls.enabled = false;
+      guide.innerHTML = 'Move your phone slowly over a well-lit table. When a cyan ring appears, <strong>tap the screen</strong> to place the planets.';
+    });
+
+    renderer.xr.addEventListener('sessionend', () => {
+      inAR = false;
+      placed = false;
+      if (hitTestSource) hitTestSource.cancel();
+      hitTestSource = null;
+      hitTestRequested = false;
+      reticle.visible = false;
+      document.body.classList.remove('in-ar');
+      scene.background = new THREE.Color(0x03091a);
+      stars.visible = true;
+      solarSystem.visible = true;
+      solarSystem.position.set(0, 0, 0);
+      solarSystem.scale.setScalar(1);
+      controls.enabled = true;
+      guide.innerHTML = 'Drag to explore the 3D preview. On a compatible Android phone, tap <strong>START AR</strong> below.<span id="support">WebXR session ended.</span>';
+    });
+
+    const controller = renderer.xr.getController(0);
+    controller.addEventListener('select', () => {
+      if (!inAR || placed || !reticle.visible) return;
+      const position = new THREE.Vector3();
+      position.setFromMatrixPosition(reticle.matrix);
+      solarSystem.position.copy(position);
+      solarSystem.position.y += .025;
+      solarSystem.scale.setScalar(.48);
+      solarSystem.visible = true;
+      placed = true;
+      reticle.visible = false;
+      guide.innerHTML = 'Solar System placed! Walk around the table to explore. Tap <strong>Place Again</strong> to move it.';
+    });
+    scene.add(controller);
+
+    document.getElementById('reset').addEventListener('click', () => {
+      placed = false;
+      solarSystem.visible = false;
+      reticle.visible = false;
+      guide.innerHTML = 'Move your phone over the table until the cyan ring appears, then tap to place again.';
+    });
+
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop((_, frame) => {
+      const dt = Math.min(clock.getDelta(), .05);
+      for (const o of orbiters) {
+        o.pivot.rotation.y += dt * o.speed;
+        o.mesh.rotation.y += dt * .18;
+      }
+      sun.rotation.y += dt * .05;
+      if (!inAR) controls.update();
+
+      if (inAR && frame) {
+        const session = renderer.xr.getSession();
+        if (!hitTestRequested && session) {
+          hitTestRequested = true;
+          session.requestReferenceSpace('viewer').then(viewerSpace =>
+            session.requestHitTestSource({ space: viewerSpace })
+          ).then(source => { hitTestSource = source; })
+          .catch(error => {
+            hitTestRequested = false;
+            guide.textContent = 'Could not start table detection: ' + error.message;
+          });
+        }
+        if (hitTestSource && !placed) {
+          const referenceSpace = renderer.xr.getReferenceSpace();
+          const hits = frame.getHitTestResults(hitTestSource);
+          if (hits.length && referenceSpace) {
+            const pose = hits[0].getPose(referenceSpace);
+            if (pose) {
+              reticle.visible = true;
+              reticle.matrix.fromArray(pose.transform.matrix);
+            }
+          } else {
+            reticle.visible = false;
+          }
+        }
+      }
+      renderer.render(scene, camera);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>
